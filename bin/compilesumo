@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+echo "Compiling SUMO..."
+
+cd $SUMO_HOME/build/cmake-build
+cmake ../..
+make -j $(nproc) sumo sumo-gui
+
+cd - 
+
+echo "Compiling SUMO... DONE"
