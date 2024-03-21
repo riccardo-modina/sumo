@@ -1,10 +1,25 @@
 #!/usr/bin/env bash
 
+COMPILEOPTIONS="-D CMAKE_BUILD_TYPE=Release"
+
+if [ $# -eq 1 ]
+  then
+    if [ "$1" = "-d" ]
+    then
+    	COMPILEOPTIONS="-D CMAKE_BUILD_TYPE=Debug"
+    fi
+fi
+
+CMD="cmake $COMPILEOPTIONS ../.."
+
 echo "Compiling SUMO..."
 
 cd $SUMO_HOME/build/cmake-build
-cmake ../..
-make -j $(nproc) sumo sumo-gui
+
+echo $CMD
+eval " $CMD"
+
+make -j $(nproc) #sumo sumo-gui
 
 cd - 
 

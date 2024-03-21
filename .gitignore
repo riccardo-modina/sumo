@@ -1,3 +1,4 @@
+.idea/
 # root dir, mostly release / doc building stuff
 /sumo-*.tar.gz
 /sumo-*.zip
