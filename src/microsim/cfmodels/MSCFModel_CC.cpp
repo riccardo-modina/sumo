@@ -1069,15 +1069,77 @@ enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle*
     return vars->activeController;
 }
 
-void MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
-    std::pair<std::string, double> l = libsumo::Vehicle::getLeader(veh->getID(), 250);
-    if (l.second < 0) {
+std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
+    CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
+    if (!vars->useNoisyRadar) {
+        std::pair<std::string, double> l = libsumo::Vehicle::getLeader(veh->getID(), 250);
+        if (l.second < 0) {
+            distance = -1;
+            relativeSpeed = 0;
+        } else {
+            distance = l.second;
+            SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
+            relativeSpeed = leader->getSpeed() - veh->getSpeed();
+        }
+        return "";
+    }
+
+    // here vars->useNoisyRadar == True, ergo, we are using the noisyRadar
+    // 1) get Left/Right/Front leading vehicles
+    // 2) Filter out those that are
+    //    - too far (dist > vars->noisyRadarData.maxrange)
+    //    - out of view (vars->noisyRadarData.maxangle)
+    // 3) add noise of pure distance and pure relSpeed
+
+    // 1)
+    auto nrd = vars->noisyRadarData;
+    auto lfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b010);
+    auto rfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b011);
+    auto neighs = lfv.insert(lfv.end(), rfv.begin(), rfv.end());
+    std::pair<std::string, double> fv = libsumo::Vehicle::getLeader(veh->getID(), nrd.maxrange);
+
+    // 2)
+    double x = veh->getPosition().x();
+    double y = veh->getPosition().y();
+    double egoSpeed = veh->getSpeed();
+
+    bool noFrontVeh = false;
+    std::vector<std::pair<std::string, double>> vehs;
+    if (fv.first.empty() || fv.second > nrd.maxrange) {
         distance = -1;
         relativeSpeed = 0;
-    } else {
-        distance = l.second;
-        SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
-        relativeSpeed = leader->getSpeed() - veh->getSpeed();
+        noFrontVeh = true;
+    } else
+        vehs.push_back(fv);
+
+
+    for (const auto& pair : neighs) {
+        if (!pair.first.empty()) {
+            if (pair.second <= nrd.maxrange) {
+                vehs.push_back(pair);
+            }
+        }
+    }
+
+    // 3) + filter on angles
+    for (int i=0; i < vehs.size(); i++) {
+        auto veh = vehs[i];
+        std::string v = veh.first;
+        double vx = libsumo::Vehicle::getPosition(v).x;
+        double vy = libsumo::Vehicle::getPosition(v).y;
+        double td = std::sqrt(std::pow(vx - x, 2) + std::pow(vy - y, 2)) - veh->getLength();
+        double angle = std::atan2(vy - y, vx - x) * (180.0 / M_PI);
+        if (angle <= nrd.maxangle)
+            continue;
+
+        double distWithErr, relSpeedWithErr;
+        //TODO: compute an error...
+        //TODO: prepare also resmap
+
+        if (i==0 && !noFrontVeh) {
+            distance = distWithErr;
+            relativeSpeed = relSpeedWithErr;
+        }
     }
 }
 
