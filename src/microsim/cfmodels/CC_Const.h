@@ -74,6 +74,14 @@ struct VEHICLE_DATA {
     double angle;        //vehicle angle in radians
 };
 
+struct NOISYRADAR_DATA {
+    std::string errormodel;  // e.g. "gaussian" or "exponential"
+    double maxrange = 250.0; // max range of scanning with radar, defaults to 250m
+    double maxangle = 90.0;  // field of view, in degrees
+    double mean = -1.0;      // mean for the error Model (optional)
+    double sd = -1.0;        // standard error for the error Model (optional)
+};
+
 #define MAX_N_CARS 8
 
 #define CC_ENGINE_MODEL_FOLM             0x00    //first order lag model
@@ -147,6 +155,7 @@ struct VEHICLE_DATA {
 
 // get radar data from the car
 #define PAR_RADAR_DATA                   "ccrd"
+#define PAR_NOISY_RADAR_MODEL_DATA       "ccnrmd"
 
 // communicate with the cruise control to give him fake indications. this can be useful when you want
 // to advance a vehicle to a certain position, for example, for joining a platoon. clearly the ACC

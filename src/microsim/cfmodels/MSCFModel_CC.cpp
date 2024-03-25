@@ -908,6 +908,11 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
             vars->usePrediction = StringUtils::toInt(value.c_str()) == 1;
             return;
         }
+        if (key.compare(PAR_NOISY_RADAR_MODEL_DATA) == 0) {
+            buf >> vars->useNoisyRadar >> vars->noisyRadarData.errormodel >> vars->noisyRadarData.maxrange
+                >> vars->noisyRadarData.maxangle >> vars->noisyRadarData.mean >> vars->noisyRadarData.sd;
+            return;
+        }
     } catch (NumberFormatException&) {
         throw InvalidArgument("Invalid value '" + value + "' for parameter '" + key + "' for vehicle '" + veh->getID() + "'");
     }

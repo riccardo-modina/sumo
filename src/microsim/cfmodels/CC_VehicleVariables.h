@@ -206,5 +206,11 @@ public:
 
     /// @brief whole platoon lane change (not automatic). -1 indicates no need to change lane (mechanism disabled)
     int platoonFixedLane;
+
+    /// @brief enable/disable an error model when using noisyRadar
+    bool useNoisyRadar;
+
+    /// @brief data for feeding the error model used by the noisy Radar.
+    struct Plexe::NOISYRADAR_DATA noisyRadarData;
 };
 
