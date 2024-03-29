@@ -239,7 +239,8 @@ public:
     /**
      * @brief return the data that is currently being measured by the radar
      */
-    void getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const;
+    std::vector<std::pair<std::string, std::vector<double>>>
+    getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const;
 
     /**
      * @brief returns the ACC computed acceleration when the faked

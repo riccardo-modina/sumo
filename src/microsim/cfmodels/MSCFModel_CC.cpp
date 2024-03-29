@@ -20,6 +20,7 @@
 #include <config.h>
 
 #include <algorithm>
+#include <random>
 #include <utils/common/RandHelper.h>
 #include <utils/common/SUMOTime.h>
 #include <utils/common/StringUtils.h>
@@ -33,6 +34,9 @@
 #include <libsumo/TraCIDefs.h>
 #include "MSCFModel_CC.h"
 
+using veh2distlist = std::vector<std::pair<std::string, double>>;
+// [trueDist, dist+Err, relSpeed, relSpeed+Err, angle, angle+Err, ...]
+using record = std::vector<double>;
 #ifndef sgn
 #define sgn(x) ((x > 0) - (x < 0))
 #endif
@@ -939,8 +943,17 @@ std::string MSCFModel_CC::getParameter(const MSVehicle* veh, const std::string& 
     }
     if (key.compare(PAR_RADAR_DATA) == 0) {
         double distance, relSpeed;
-        getRadarMeasurements(veh, distance, relSpeed);
+        auto resMap = getRadarMeasurements(veh, distance, relSpeed);
         buf << distance << relSpeed;
+
+        CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
+        if (vars->useNoisyRadar) {
+            for (const std::pair<std::string, record> & p : resMap) {
+                buf << p.first;
+                for (const double& v : p.second)
+                    buf << v;
+            }
+        }
         return buf.str();
     }
     if (key.compare(PAR_LANES_COUNT) == 0) {
@@ -1069,8 +1082,28 @@ enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle*
     return vars->activeController;
 }
 
-std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
+void genNoisyRadarError(Plexe::NOISYRADAR_DATA nrd, double& distErr, double& relSpeedErr) {
+    // Generating random errors for measured dist and relSpeed
+    // std::random_device rd;
+    std::mt19937 gen(12345);  //gen(rd()); // FIXED-SEED
+
+    if (nrd.errormodel == "gaussian") {
+        std::normal_distribution<double> gaussianDistribution(nrd.mean, nrd.sd);
+        distErr = gaussianDistribution(gen);
+        relSpeedErr = gaussianDistribution(gen);
+    }
+    else {
+        std::stringstream errorMessage;
+        errorMessage << nrd.errormodel << " is not a supported distribution of error in noisyGetRadarMeasurment!\n";
+        throw InvalidArgument(errorMessage.str().c_str());
+    }
+}
+
+std::vector<std::pair<std::string, std::vector<double>>>
+        MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
+
+    std::vector<std::pair<std::string, std::vector<double>>> resMap;
     if (!vars->useNoisyRadar) {
         std::pair<std::string, double> l = libsumo::Vehicle::getLeader(veh->getID(), 250);
         if (l.second < 0) {
@@ -1081,7 +1114,7 @@ std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& dis
             SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
             relativeSpeed = leader->getSpeed() - veh->getSpeed();
         }
-        return "";
+        return resMap;
     }
 
     // here vars->useNoisyRadar == True, ergo, we are using the noisyRadar
@@ -1093,9 +1126,13 @@ std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& dis
 
     // 1)
     auto nrd = vars->noisyRadarData;
-    auto lfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b010);
-    auto rfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b011);
-    auto neighs = lfv.insert(lfv.end(), rfv.begin(), rfv.end());
+    veh2distlist lfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b010);
+    veh2distlist rfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b011);
+
+    // put together left and right frontVehs into "neighs"
+    veh2distlist neighs(lfv.size() + rfv.size());
+    merge(lfv.begin(), lfv.end(), rfv.begin(), rfv.end(), neighs.begin());
+
     std::pair<std::string, double> fv = libsumo::Vehicle::getLeader(veh->getID(), nrd.maxrange);
 
     // 2)
@@ -1103,16 +1140,17 @@ std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& dis
     double y = veh->getPosition().y();
     double egoSpeed = veh->getSpeed();
 
+    // Decide whether to include or not the frontVehicle in the neighs list
     bool noFrontVeh = false;
-    std::vector<std::pair<std::string, double>> vehs;
+    veh2distlist vehs;
     if (fv.first.empty() || fv.second > nrd.maxrange) {
         distance = -1;
         relativeSpeed = 0;
         noFrontVeh = true;
     } else
-        vehs.push_back(fv);
+        vehs.push_back(fv); //fv will be first of the vehs list
 
-
+    // Filter by maxrange
     for (const auto& pair : neighs) {
         if (!pair.first.empty()) {
             if (pair.second <= nrd.maxrange) {
@@ -1121,26 +1159,41 @@ std::string MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& dis
         }
     }
 
+    double VEHLENGTH = veh->getLength();
     // 3) + filter on angles
     for (int i=0; i < vehs.size(); i++) {
-        auto veh = vehs[i];
-        std::string v = veh.first;
+        std::string v = vehs[i].first;
         double vx = libsumo::Vehicle::getPosition(v).x;
         double vy = libsumo::Vehicle::getPosition(v).y;
-        double td = std::sqrt(std::pow(vx - x, 2) + std::pow(vy - y, 2)) - veh->getLength();
+        // TODO: remove half of the v->lenght and half of egoVehLenght
+        double pitagdist = std::sqrt(std::pow(vx - x, 2) + std::pow(vy - y, 2)) - VEHLENGTH;//bumper2bumper
         double angle = std::atan2(vy - y, vx - x) * (180.0 / M_PI);
-        if (angle <= nrd.maxangle)
+
+        if (angle > nrd.maxangle)
             continue;
 
-        double distWithErr, relSpeedWithErr;
-        //TODO: compute an error...
-        //TODO: prepare also resmap
+        double speed = libsumo::Vehicle::getSpeed(v);
+        double relSpeed = speed - egoSpeed * std::cos(M_PI * angle / 180.0);
+
+        double distErr, relSpeedErr;
+        genNoisyRadarError(nrd, distErr, relSpeedErr);
+
+        record newrecord;
+        newrecord.push_back(pitagdist);
+        newrecord.push_back(pitagdist + distErr);
+        newrecord.push_back(relSpeed);
+        newrecord.push_back(relSpeed + relSpeedErr);
+        newrecord.push_back(angle);
+        newrecord.push_back(angle); // no error on angle yet!
+
+        resMap.push_back(std::make_pair(v, newrecord));
 
         if (i==0 && !noFrontVeh) {
-            distance = distWithErr;
-            relativeSpeed = relSpeedWithErr;
+            distance = pitagdist + distErr;
+            relativeSpeed = relSpeed + relSpeedErr;
         }
     }
+    return resMap;
 }
 
 double MSCFModel_CC::getACCAcceleration(const MSVehicle* veh) const {
