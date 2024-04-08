@@ -71,7 +71,7 @@ CC_VehicleVariables::CC_VehicleVariables() :
     noisyRadarData.meanDist = -1.0;
     noisyRadarData.sdDist = -1.0;
     noisyRadarData.meanVel = -1.0;
-    noisyRadarData.meanVel = -1.0;
+    noisyRadarData.sdVel = -1.0;
     fakeData.frontAcceleration = 0;
     fakeData.frontControllerAcceleration = 0;
     fakeData.frontDistance = 0;
