@@ -78,8 +78,10 @@ struct NOISYRADAR_DATA {
     std::string errormodel;  // e.g. "gaussian" or "exponential"
     double maxrange = 250.0; // max range of scanning with radar, defaults to 250m
     double maxangle = 90.0;  // field of view, in degrees
-    double mean = -1.0;      // mean for the error Model (optional)
-    double sd = -1.0;        // standard error for the error Model (optional)
+    double meanDist = -1.0;      // mean for the error Model (optional)
+    double sdDist = -1.0;        // standard error for the error Model (optional)
+    double meanVel = -1.0;
+    double sdVel = -1.0;
 };
 
 #define MAX_N_CARS 8

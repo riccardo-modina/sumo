@@ -914,7 +914,7 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
         }
         if (key.compare(PAR_NOISY_RADAR_MODEL_DATA) == 0) {
             buf >> vars->useNoisyRadar >> vars->noisyRadarData.errormodel >> vars->noisyRadarData.maxrange
-                >> vars->noisyRadarData.maxangle >> vars->noisyRadarData.mean >> vars->noisyRadarData.sd;
+                >> vars->noisyRadarData.maxangle >> vars->noisyRadarData.meanDist >> vars->noisyRadarData.sdDist >> vars -> noisyRadarData.meanVel >> vars -> noisyRadarData.sdVel;
             return;
         }
     } catch (NumberFormatException&) {
@@ -1088,9 +1088,10 @@ void genNoisyRadarError(Plexe::NOISYRADAR_DATA nrd, double& distErr, double& rel
     std::mt19937 gen(12345);  //gen(rd()); // FIXED-SEED
 
     if (nrd.errormodel == "gaussian") {
-        std::normal_distribution<double> gaussianDistribution(nrd.mean, nrd.sd);
-        distErr = gaussianDistribution(gen);
-        relSpeedErr = gaussianDistribution(gen);
+        std::normal_distribution<double> gaussianDistributionDist(nrd.meanDist, nrd.sdDist);
+        std::normal_distribution<double> gaussianDistributionSpeed(nrd.meanVel, nrd.sdVel);
+        distErr = gaussianDistributionDist(gen);
+        relSpeedErr = gaussianDistributionSpeed(gen);
     }
     else {
         std::stringstream errorMessage;
@@ -1187,6 +1188,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
         newrecord.push_back(angle); // no error on angle yet!
 
         resMap.push_back(std::make_pair(v, newrecord));
+        newrecord.clear();
 
         if (i==0 && !noFrontVeh) {
             distance = pitagdist + distErr;
