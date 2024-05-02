@@ -492,18 +492,46 @@ double
 MSCFModel_CC::_acc(const MSVehicle* veh, double egoSpeed, double predSpeed, double gap2pred, double headwayTime) const {
 
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
-    //Eq. 6.18 of the Rajamani book
-    return -1.0 / headwayTime * (egoSpeed - predSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
-
+    if (vars->useNoisyRadar){
+        double distance, relSpeed;
+        getRadarMeasurements(veh, distance, relSpeed);
+        gap2pred=distance;
+        std::cout << "Sono entrato in ACC" << std::endl;
+        std::cout << "******* DISTANZA DAL PRED *********: " << gap2pred << std::endl;
+        //Eq. 6.18 of the Rajamani book
+        return -1.0 / headwayTime * (-relSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    }
+    else {
+        //Eq. 6.18 of the Rajamani book
+        return -1.0 / headwayTime * (egoSpeed - predSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    }
 }
 
 double
 MSCFModel_CC::_cacc(const MSVehicle* veh, double egoSpeed, double predSpeed, double predAcceleration, double gap2pred, double leaderSpeed, double leaderAcceleration, double spacing) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
-    //compute epsilon, i.e., the desired distance error
-    double epsilon = -gap2pred + spacing; //NOTICE: error (if any) should already be included in gap2pred
-    //compute epsilon_dot, i.e., the desired speed error
-    double epsilon_dot = egoSpeed - predSpeed;
+
+    double epsilon, epsilon_dot;
+    std::cout << "Sono entrato in CACC" << std::endl;
+
+    if (vars->useNoisyRadar){
+        double distance, relSpeed;
+        getRadarMeasurements(veh, distance, relSpeed);
+        gap2pred = distance;
+        epsilon = spacing - gap2pred;
+        epsilon_dot = -relSpeed;
+        std::cout << "**************** GAP DAL PRECEDENTE ***************: " << gap2pred << std::endl;
+        std::cout << "*************** DIFFERENZA DA COLMARE ***************: " << epsilon << std::endl;
+        std::cout << "**************** REL SPEED ***************: " << epsilon_dot << std::endl;
+    }
+    else {
+        std::cout << "**************** IL RADAR NON STA FUNZIONANDO ***************: " << std::endl;
+        //compute epsilon, i.e., the desired distance error
+        epsilon = spacing - gap2pred; //NOTICE: error (if any) should already be included in gap2pred
+        //compute epsilon_dot, i.e., the desired speed error
+        epsilon_dot = egoSpeed - predSpeed;
+
+    }
     //Eq. 7.39 of the Rajamani book
     return vars->caccAlpha1 * predAcceleration + vars->caccAlpha2 * leaderAcceleration +
            vars->caccAlpha3 * epsilon_dot + vars->caccAlpha4 * (egoSpeed - leaderSpeed) + vars->caccAlpha5 * epsilon;
@@ -513,6 +541,7 @@ MSCFModel_CC::_cacc(const MSVehicle* veh, double egoSpeed, double predSpeed, dou
 double
 MSCFModel_CC::_ploeg(const MSVehicle* veh, double egoSpeed, double predSpeed, double predAcceleration, double gap2pred) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
+    std::cout << "****************ENTRAAAAAHHH?!?!?!?!***************: " << gap2pred << std::endl;
     return (1 / vars->ploegH * (
                 -vars->controllerAcceleration +
                 vars->ploegKp * (gap2pred - (2 + vars->ploegH * egoSpeed)) +
@@ -1083,9 +1112,9 @@ enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle*
 }
 
 void genNoisyRadarError(Plexe::NOISYRADAR_DATA nrd, double& distErr, double& relSpeedErr) {
-    // Generating random errors for measured dist and relSpeed
-    // std::random_device rd;
-    std::mt19937 gen(12345);  //gen(rd()); // FIXED-SEED
+
+    std::random_device rd; // Generate a random seed
+    std::mt19937 gen(rd());;  //gen(rd()); // FIXED-SEED
 
     if (nrd.errormodel == "gaussian") {
         std::normal_distribution<double> gaussianDistributionDist(nrd.meanDist, nrd.sdDist);
