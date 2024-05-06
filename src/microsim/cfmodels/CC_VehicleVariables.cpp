@@ -64,6 +64,7 @@ CC_VehicleVariables::CC_VehicleVariables() :
     usePrediction(false),
     autoLaneChange(false),
     platoonFixedLane(-1),
+    noisyRelSpeed(0.0),
     useNoisyRadar(false) {
     noisyRadarData.errormodel = "gaussian";
     noisyRadarData.maxrange = 250.0;

@@ -76,6 +76,7 @@ struct VEHICLE_DATA {
 
 struct NOISYRADAR_DATA {
     std::string errormodel;  // e.g. "gaussian" or "exponential"
+    unsigned int seed; // seed "from omnetpp or other simulation client"
     double maxrange = 250.0; // max range of scanning with radar, defaults to 250m
     double maxangle = 90.0;  // field of view, in degrees
     double meanDist = -1.0;      // mean for the error Model (optional)
