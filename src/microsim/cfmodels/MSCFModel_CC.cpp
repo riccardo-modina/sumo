@@ -343,11 +343,6 @@ MSCFModel_CC::_v(const MSVehicle* const veh, double gap2pred, double egoSpeed, d
         return 0;
     }
 
-    if (vars->useNoisyRadar) {
-        // if noisy radar is active we overrider gap2pred
-        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
-    }
-
     if (vars->activeController == Plexe::DRIVER || !vars->useFixedAcceleration) {
         switch (vars->activeController) {
             case Plexe::ACC:
@@ -499,9 +494,10 @@ MSCFModel_CC::_acc(const MSVehicle* veh, double egoSpeed, double predSpeed, doub
 
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
     double relSpeed;
-    if (vars->useNoisyRadar)
-        relSpeed = -vars->noisyRelSpeed;
-    else
+    if (vars->useNoisyRadar) {
+        // if noisy radar is active we overrider gap2pred
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
+    } else
         relSpeed = egoSpeed - predSpeed;
     //Eq. 6.18 of the Rajamani book
     return -1.0 / headwayTime * (relSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
@@ -516,6 +512,7 @@ MSCFModel_CC::_cacc(const MSVehicle* veh, double egoSpeed, double predSpeed, dou
     double epsilon, epsilon_dot;
 
     if (vars->useNoisyRadar){
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
         epsilon = spacing - gap2pred;
         epsilon_dot = -vars->noisyRelSpeed;
     }
@@ -534,8 +531,10 @@ double
 MSCFModel_CC::_ploeg(const MSVehicle* veh, double egoSpeed, double predSpeed, double predAcceleration, double gap2pred) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
     double relSpeed = predSpeed - egoSpeed;
-    if (vars->useNoisyRadar)
+    if (vars->useNoisyRadar) {
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
         relSpeed = vars->noisyRelSpeed;
+    }
     return (1 / vars->ploegH * (
                 -vars->controllerAcceleration +
                 vars->ploegKp * (gap2pred - (2 + vars->ploegH * egoSpeed)) +
