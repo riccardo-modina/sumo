@@ -938,8 +938,10 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
             buf >> vars->useNoisyRadar >> vars->noisyRadarData.errormodel >> vars->noisyRadarData.seed
             >> vars->noisyRadarData.maxrange >> vars->noisyRadarData.maxangle
             >> vars->noisyRadarData.meanDist >> vars->noisyRadarData.sdDist
-            >> vars -> noisyRadarData.meanVel >> vars -> noisyRadarData.sdVel;
+            >> vars->noisyRadarData.meanVel >> vars->noisyRadarData.sdVel;
+            vars->noisyRadarData.gen.seed(vars->noisyRadarData.seed); //seeding number
             return;
+
         }
     } catch (NumberFormatException&) {
         throw InvalidArgument("Invalid value '" + value + "' for parameter '" + key + "' for vehicle '" + veh->getID() + "'");
@@ -1107,12 +1109,12 @@ enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle*
 }
 
 void genNoisyRadarError(Plexe::NOISYRADAR_DATA nrd, double& distErr, double& relSpeedErr) {
-    std::mt19937 gen(nrd.seed);
+
     if (nrd.errormodel == "gaussian") {
         std::normal_distribution<double> gaussianDistributionDist(nrd.meanDist, nrd.sdDist);
         std::normal_distribution<double> gaussianDistributionSpeed(nrd.meanVel, nrd.sdVel);
-        distErr = gaussianDistributionDist(gen);
-        relSpeedErr = gaussianDistributionSpeed(gen);
+        distErr = gaussianDistributionDist(nrd.gen);
+        relSpeedErr = gaussianDistributionSpeed(nrd.gen);
     }
     else {
         std::stringstream errorMessage;
