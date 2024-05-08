@@ -1108,17 +1108,17 @@ enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle*
     return vars->activeController;
 }
 
-void genNoisyRadarError(Plexe::NOISYRADAR_DATA nrd, double& distErr, double& relSpeedErr) {
+void genNoisyRadarError(Plexe::NOISYRADAR_DATA* nrd, double& distErr, double& relSpeedErr) {
 
-    if (nrd.errormodel == "gaussian") {
-        std::normal_distribution<double> gaussianDistributionDist(nrd.meanDist, nrd.sdDist);
-        std::normal_distribution<double> gaussianDistributionSpeed(nrd.meanVel, nrd.sdVel);
-        distErr = gaussianDistributionDist(nrd.gen);
-        relSpeedErr = gaussianDistributionSpeed(nrd.gen);
+    if (nrd->errormodel == "gaussian") {
+        std::normal_distribution<double> gaussianDistributionDist(nrd->meanDist, nrd->sdDist);
+        std::normal_distribution<double> gaussianDistributionSpeed(nrd->meanVel, nrd->sdVel);
+        distErr = gaussianDistributionDist(nrd->gen);
+        relSpeedErr = gaussianDistributionSpeed(nrd->gen);
     }
     else {
         std::stringstream errorMessage;
-        errorMessage << nrd.errormodel << " is not a supported distribution of error in noisyGetRadarMeasurment!\n";
+        errorMessage << nrd->errormodel << " is not a supported distribution of error in noisyGetRadarMeasurment!\n";
         throw InvalidArgument(errorMessage.str().c_str());
     }
 }
@@ -1149,7 +1149,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
     // 3) add noise of pure distance and pure relSpeed
 
     // 1)
-    auto nrd = vars->noisyRadarData;
+    Plexe::NOISYRADAR_DATA* nrd = &vars->noisyRadarData;
     veh2distlist lfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b010);
     veh2distlist rfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b011);
 
@@ -1157,7 +1157,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
     veh2distlist neighs(lfv.size() + rfv.size());
     merge(lfv.begin(), lfv.end(), rfv.begin(), rfv.end(), neighs.begin());
 
-    std::pair<std::string, double> fv = libsumo::Vehicle::getLeader(veh->getID(), nrd.maxrange);
+    std::pair<std::string, double> fv = libsumo::Vehicle::getLeader(veh->getID(), nrd->maxrange);
 
     // 2)
     double x = veh->getPosition().x();
@@ -1167,7 +1167,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
     // Decide whether to include or not the frontVehicle in the neighs list
     bool noFrontVeh = false;
     veh2distlist vehs;
-    if (fv.first.empty() || fv.second > nrd.maxrange) {
+    if (fv.first.empty() || fv.second > nrd->maxrange) {
         distance = -1;
         relativeSpeed = 0;
         noFrontVeh = true;
@@ -1177,7 +1177,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
     // Filter by maxrange
     for (const auto& pair : neighs) {
         if (!pair.first.empty()) {
-            if (pair.second <= nrd.maxrange) {
+            if (pair.second <= nrd->maxrange) {
                 vehs.push_back(pair);
             }
         }
@@ -1193,7 +1193,7 @@ std::vector<std::pair<std::string, std::vector<double>>>
         double pitagdist = std::sqrt(std::pow(vx - x, 2) + std::pow(vy - y, 2)) - VEHLENGTH;//bumper2bumper
         double angle = std::atan2(vy - y, vx - x) * (180.0 / M_PI);
 
-        if (angle > nrd.maxangle)
+        if (angle > nrd->maxangle)
             continue;
 
         double speed = libsumo::Vehicle::getSpeed(v);
