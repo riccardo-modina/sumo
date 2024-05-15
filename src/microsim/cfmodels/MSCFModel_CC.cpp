@@ -497,10 +497,12 @@ MSCFModel_CC::_acc(const MSVehicle* veh, double egoSpeed, double predSpeed, doub
     if (vars->useNoisyRadar) {
         // if noisy radar is active we overrider gap2pred
         getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
-    } else
+        return -1.0 / headwayTime * (-vars->noisyRelSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    } else {
         relSpeed = egoSpeed - predSpeed;
-    //Eq. 6.18 of the Rajamani book
-    return -1.0 / headwayTime * (relSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+        //Eq. 6.18 of the Rajamani book
+        return -1.0 / headwayTime * (relSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    }
 }
 
 double
@@ -941,7 +943,6 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
             >> vars->noisyRadarData.meanVel >> vars->noisyRadarData.sdVel;
             vars->noisyRadarData.gen.seed(vars->noisyRadarData.seed); //seeding number
             return;
-
         }
     } catch (NumberFormatException&) {
         throw InvalidArgument("Invalid value '" + value + "' for parameter '" + key + "' for vehicle '" + veh->getID() + "'");
