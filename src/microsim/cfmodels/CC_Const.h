@@ -19,7 +19,7 @@
 /****************************************************************************/
 #pragma once
 #include <config.h>
-
+#include <random>
 #include <string>
 #include <sstream>
 
@@ -72,6 +72,18 @@ struct VEHICLE_DATA {
     double speedX;       //vehicle speed on the X axis
     double speedY;       //vehicle speed on the Y axis
     double angle;        //vehicle angle in radians
+};
+
+struct NOISYRADAR_DATA {
+    std::string errormodel;  // e.g. "gaussian" or "exponential"
+    unsigned int seed;// seed "from omnetpp or other simulation client"
+    std::mt19937 gen;
+    double maxrange = 250.0; // max range of scanning with radar, defaults to 250m
+    double maxangle = 90.0;  // field of view, in degrees
+    double meanDist = -1.0;      // mean for the error Model (optional)
+    double sdDist = -1.0;        // standard error for the error Model (optional)
+    double meanVel = -1.0;
+    double sdVel = -1.0;
 };
 
 #define MAX_N_CARS 8
@@ -147,6 +159,7 @@ struct VEHICLE_DATA {
 
 // get radar data from the car
 #define PAR_RADAR_DATA                   "ccrd"
+#define PAR_NOISY_RADAR_MODEL_DATA       "ccnrmd"
 
 // communicate with the cruise control to give him fake indications. this can be useful when you want
 // to advance a vehicle to a certain position, for example, for joining a platoon. clearly the ACC

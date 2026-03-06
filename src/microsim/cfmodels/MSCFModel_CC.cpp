@@ -20,6 +20,7 @@
 #include <config.h>
 
 #include <algorithm>
+#include <random>
 #include <utils/common/RandHelper.h>
 #include <utils/common/SUMOTime.h>
 #include <utils/common/StringUtils.h>
@@ -33,6 +34,9 @@
 #include <libsumo/TraCIDefs.h>
 #include "MSCFModel_CC.h"
 
+using veh2distlist = std::vector<std::pair<std::string, double>>;
+// [trueDist, dist+Err, relSpeed, relSpeed+Err, angle, angle+Err, ...]
+using record = std::vector<double>;
 #ifndef sgn
 #define sgn(x) ((x > 0) - (x < 0))
 #endif
@@ -108,6 +112,7 @@ MSCFModel_CC::createVehicleVariables() const {
     return (VehicleVariables*)vars;
 }
 
+//from local 
 void
 MSCFModel_CC::setLeader(MSVehicle* veh, MSVehicle* const leader, std::string leaderId) const {
     auto* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
@@ -122,6 +127,15 @@ MSCFModel_CC::setLeader(MSVehicle* veh, MSVehicle* const leader, std::string lea
     }
 }
 
+//from radar
+//kept for compatibility
+bool MSCFModel_CC::isPlatoonLaneChangeSafe(MSVehicle* const veh, bool left) const {
+    // call local version (int) and convert result in bool,
+    // returns true only if result of function is 0,
+    return isPlatoonLaneChangeSafe((const MSVehicle*)veh, left) == 0; 
+}
+
+//from local
 int
 MSCFModel_CC::isPlatoonLaneChangeSafe(const MSVehicle* veh, bool left) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
@@ -177,17 +191,20 @@ MSCFModel_CC::isPlatoonLaneChangeSafe(const MSVehicle* veh, bool left) const {
     return result;
 }
 
+
 void
 MSCFModel_CC::changeWholePlatoonLane(MSVehicle* const veh, int direction) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
     libsumo::Vehicle::changeLane(veh->getID(), veh->getLaneIndex() + direction, 0);
-    for (auto& member : vars->members) {
+    for (auto & member : vars->members) {
         libsumo::Vehicle::changeLane(member.second, veh->getLaneIndex() + direction, 0);
     }
 }
 
 void
 MSCFModel_CC::performAutoLaneChange(MSVehicle* const veh) const {
+    bool canChange;
+    CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
     // check for left lane change
     std::pair<int, int> state = libsumo::Vehicle::getLaneChangeState(veh->getID(), +1);
     int traciState = state.first;
@@ -197,14 +214,12 @@ MSCFModel_CC::performAutoLaneChange(MSVehicle* const veh) const {
             changeWholePlatoonLane(veh, +1);
         }
     }
-    // check for right lane change
     state = libsumo::Vehicle::getLaneChangeState(veh->getID(), -1);
     traciState = state.first;
     if (traciState & LCA_RIGHT && traciState & LCA_KEEPRIGHT) {
         // we should move back right. check that all vehicles can move right
-        if (isPlatoonLaneChangeSafe(veh, false) == 0) {
+        if (isPlatoonLaneChangeSafe(veh, false))
             changeWholePlatoonLane(veh, -1);
-        }
     }
 }
 
@@ -599,18 +614,36 @@ double
 MSCFModel_CC::_acc(const MSVehicle* veh, double egoSpeed, double predSpeed, double gap2pred, double headwayTime) const {
 
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
-    //Eq. 6.18 of the Rajamani book
-    return -1.0 / headwayTime * (egoSpeed - predSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
-
+    double relSpeed;
+    if (vars->useNoisyRadar) {
+        // if noisy radar is active we overrider gap2pred
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
+        return -1.0 / headwayTime * (-vars->noisyRelSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    } else {
+        relSpeed = egoSpeed - predSpeed;
+        //Eq. 6.18 of the Rajamani book
+        return -1.0 / headwayTime * (relSpeed + vars->accLambda * (-gap2pred + headwayTime * egoSpeed + 2));
+    }
 }
 
 double
 MSCFModel_CC::_cacc(const MSVehicle* veh, double egoSpeed, double predSpeed, double predAcceleration, double gap2pred, double leaderSpeed, double leaderAcceleration, double spacing) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
+
     //compute epsilon, i.e., the desired distance error
-    double epsilon = -gap2pred + spacing; //NOTICE: error (if any) should already be included in gap2pred
     //compute epsilon_dot, i.e., the desired speed error
-    double epsilon_dot = egoSpeed - predSpeed;
+    double epsilon, epsilon_dot;
+
+    if (vars->useNoisyRadar){
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
+        epsilon = spacing - gap2pred;
+        epsilon_dot = -vars->noisyRelSpeed;
+    }
+    else {
+        epsilon = spacing - gap2pred; //NOTICE: error (if any) should already be included in gap2pred
+        epsilon_dot = egoSpeed - predSpeed;
+
+    }
     //Eq. 7.39 of the Rajamani book
     return vars->caccAlpha1 * predAcceleration + vars->caccAlpha2 * leaderAcceleration +
            vars->caccAlpha3 * epsilon_dot + vars->caccAlpha4 * (egoSpeed - leaderSpeed) + vars->caccAlpha5 * epsilon;
@@ -620,10 +653,15 @@ MSCFModel_CC::_cacc(const MSVehicle* veh, double egoSpeed, double predSpeed, dou
 double
 MSCFModel_CC::_ploeg(const MSVehicle* veh, double egoSpeed, double predSpeed, double predAcceleration, double gap2pred) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
+    double relSpeed = predSpeed - egoSpeed;
+    if (vars->useNoisyRadar) {
+        getRadarMeasurements(veh, gap2pred, vars->noisyRelSpeed);
+        relSpeed = vars->noisyRelSpeed;
+    }
     return (1 / vars->ploegH * (
                 -vars->controllerAcceleration +
                 vars->ploegKp * (gap2pred - (2 + vars->ploegH * egoSpeed)) +
-                vars->ploegKd * (predSpeed - egoSpeed - vars->ploegH * veh->getAcceleration()) +
+                vars->ploegKd * (relSpeed - vars->ploegH * veh->getAcceleration()) +
                 predAcceleration
             )) * TS ;
 }
@@ -1019,18 +1057,16 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
                 if (buf.last_empty()) {
                     throw InvalidArgument("Trying to enable auto feeding without providing leader vehicle id");
                 }
-                vars->leaderVehicleId = leaderId;
-                vars->leaderVehicle = findVehicle(leaderId);
-                if (!vars->leaderVehicle) {
+                vars->leaderVehicle = dynamic_cast<MSVehicle*>(MSNet::getInstance()->getVehicleControl().getVehicle(leaderId));
+                if (vars->leaderVehicle == 0) {
                     throw libsumo::TraCIException("Vehicle '" + leaderId + "' is not known");
                 }
                 buf >> frontId;
                 if (buf.last_empty()) {
                     throw InvalidArgument("Trying to enable auto feeding without providing front vehicle id");
                 }
-                vars->frontVehicleId = frontId;
-                vars->frontVehicle = findVehicle(frontId);
-                if (!vars->frontVehicle) {
+                vars->frontVehicle = dynamic_cast<MSVehicle*>(MSNet::getInstance()->getVehicleControl().getVehicle(frontId));
+                if (vars->frontVehicle == 0) {
                     throw libsumo::TraCIException("Vehicle '" + frontId + "' is not known");
                 }
                 vars->leaderInitialized = true;
@@ -1041,6 +1077,14 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
         }
         if (key.compare(PAR_USE_PREDICTION) == 0) {
             vars->usePrediction = StringUtils::toInt(value.c_str()) == 1;
+            return;
+        }
+        if (key.compare(PAR_NOISY_RADAR_MODEL_DATA) == 0) {
+            buf >> vars->useNoisyRadar >> vars->noisyRadarData.errormodel >> vars->noisyRadarData.seed
+            >> vars->noisyRadarData.maxrange >> vars->noisyRadarData.maxangle
+            >> vars->noisyRadarData.meanDist >> vars->noisyRadarData.sdDist
+            >> vars->noisyRadarData.meanVel >> vars->noisyRadarData.sdVel;
+            vars->noisyRadarData.gen.seed(vars->noisyRadarData.seed); //seeding number
             return;
         }
     } catch (NumberFormatException&) {
@@ -1069,8 +1113,17 @@ std::string MSCFModel_CC::getParameter(const MSVehicle* veh, const std::string& 
     }
     if (key.compare(PAR_RADAR_DATA) == 0) {
         double distance, relSpeed;
-        getRadarMeasurements(veh, distance, relSpeed);
+        auto resMap = getRadarMeasurements(veh, distance, relSpeed);
         buf << distance << relSpeed;
+
+        CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
+        if (vars->useNoisyRadar) {
+            for (const std::pair<std::string, record> & p : resMap) {
+                buf << p.first;
+                for (const double& v : p.second)
+                    buf << v;
+            }
+        }
         return buf.str();
     }
     if (key.compare(PAR_LANES_COUNT) == 0) {
@@ -1079,20 +1132,44 @@ std::string MSCFModel_CC::getParameter(const MSVehicle* veh, const std::string& 
     }
     if (key.compare(PAR_DISTANCE_TO_END) == 0) {
         //route of the vehicle
-        ConstMSRoutePtr route = veh->getRoutePtr();
-        //last lane of the route of this vehicle
-        const MSLane* lastLane = route->getEdges().back()->getLanes()[0];
-        //distance to trip end
-        buf << route->getDistanceBetween(veh->getPositionOnLane(), lastLane->getLength(), veh->getLane(), lastLane);
+        ConstMSRoutePtr route;
+        //edge the vehicle is currently traveling on
+        const MSEdge* currentEdge;
+        //last edge of the route of this vehicle
+        const MSEdge* lastEdge;
+        //current position of the vehicle on the edge its traveling in
+        double positionOnEdge;
+        //distance to trip end using
+        double distanceToEnd;
+
+        route = veh->getRoutePtr();
+        currentEdge = veh->getEdge();
+        lastEdge = route->getEdges().back();
+        positionOnEdge = veh->getPositionOnLane();
+        distanceToEnd = route->getDistanceBetween(positionOnEdge, lastEdge->getLanes()[0]->getLength(), currentEdge, lastEdge);
+
+        buf << distanceToEnd;
         return buf.str();
     }
     if (key.compare(PAR_DISTANCE_FROM_BEGIN) == 0) {
         //route of the vehicle
-        ConstMSRoutePtr route = veh->getRoutePtr();
-        //first lane of the route of this vehicle
-        const MSLane* firstLane = route->getEdges().front()->getLanes()[0];
-        //distance to trip start
-        buf << route->getDistanceBetween(0., veh->getPositionOnLane(), firstLane, veh->getLane());
+        ConstMSRoutePtr route;
+        //edge the vehicle is currently traveling on
+        const MSEdge* currentEdge;
+        //last edge of the route of this vehicle
+        const MSEdge* firstEdge;
+        //current position of the vehicle on the edge its traveling in
+        double positionOnEdge;
+        //distance to trip end using
+        double distanceFromBegin;
+
+        route = veh->getRoutePtr();
+        currentEdge = veh->getEdge();
+        firstEdge = route->getEdges().front();
+        positionOnEdge = veh->getPositionOnLane();
+        distanceFromBegin = route->getDistanceBetween(0, positionOnEdge, firstEdge, currentEdge);
+
+        buf << distanceFromBegin;
         return buf.str();
     }
     if (key.compare(PAR_CC_DESIRED_SPEED) == 0) {
@@ -1182,10 +1259,126 @@ void MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, 
         relativeSpeed = 0;
     } else {
         distance = l.second;
-        SUMOVehicle* leader = findVehicle(l.first);
+        SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
         relativeSpeed = leader->getSpeed() - veh->getSpeed();
     }
 }
+
+
+//from radar
+void genNoisyRadarError(Plexe::NOISYRADAR_DATA* nrd, double& distErr, double& relSpeedErr) {
+
+    if (nrd->errormodel == "gaussian") {
+        std::normal_distribution<double> gaussianDistributionDist(nrd->meanDist, nrd->sdDist);
+        std::normal_distribution<double> gaussianDistributionSpeed(nrd->meanVel, nrd->sdVel);
+        distErr = gaussianDistributionDist(nrd->gen);
+        relSpeedErr = gaussianDistributionSpeed(nrd->gen);
+    }
+    else {
+        std::stringstream errorMessage;
+        errorMessage << nrd->errormodel << " is not a supported distribution of error in noisyGetRadarMeasurment!\n";
+        throw InvalidArgument(errorMessage.str().c_str());
+    }
+}
+
+std::vector<std::pair<std::string, std::vector<double>>>
+        MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
+    CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
+
+    std::vector<std::pair<std::string, std::vector<double>>> resMap;
+    if (!vars->useNoisyRadar) {
+        std::pair<std::string, double> l = libsumo::Vehicle::getLeader(veh->getID(), 250);
+        if (l.second < 0) {
+            distance = -1;
+            relativeSpeed = 0;
+        } else {
+            distance = l.second;
+            SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
+            relativeSpeed = leader->getSpeed() - veh->getSpeed();
+        }
+        return resMap;
+    }
+
+    // here vars->useNoisyRadar == True, ergo, we are using the noisyRadar
+    // 1) get Left/Right/Front leading vehicles
+    // 2) Filter out those that are
+    //    - too far (dist > vars->noisyRadarData.maxrange)
+    //    - out of view (vars->noisyRadarData.maxangle)
+    // 3) add noise of pure distance and pure relSpeed
+
+    // 1)
+    Plexe::NOISYRADAR_DATA* nrd = &vars->noisyRadarData;
+    veh2distlist lfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b010);
+    veh2distlist rfv = libsumo::Vehicle::getNeighbors(veh->getID(), 0b011);
+
+    // put together left and right frontVehs into "neighs"
+    veh2distlist neighs(lfv.size() + rfv.size());
+    merge(lfv.begin(), lfv.end(), rfv.begin(), rfv.end(), neighs.begin());
+
+    std::pair<std::string, double> fv = libsumo::Vehicle::getLeader(veh->getID(), nrd->maxrange);
+
+    // 2)
+    double x = veh->getPosition().x();
+    double y = veh->getPosition().y();
+    double egoSpeed = veh->getSpeed();
+
+    // Decide whether to include or not the frontVehicle in the neighs list
+    bool noFrontVeh = false;
+    veh2distlist vehs;
+    if (fv.first.empty() || fv.second > nrd->maxrange) {
+        distance = -1;
+        relativeSpeed = 0;
+        noFrontVeh = true;
+    } else
+        vehs.push_back(fv); //fv will be first of the vehs list
+
+    // Filter by maxrange
+    for (const auto& pair : neighs) {
+        if (!pair.first.empty()) {
+            if (pair.second <= nrd->maxrange) {
+                vehs.push_back(pair);
+            }
+        }
+    }
+
+    double VEHLENGTH = veh->getLength();
+    // 3) + filter on angles
+    for (int i=0; i < vehs.size(); i++) {
+        std::string v = vehs[i].first;
+        double vx = libsumo::Vehicle::getPosition(v).x;
+        double vy = libsumo::Vehicle::getPosition(v).y;
+        // TODO: remove half of the v->lenght and half of egoVehLenght
+        double pitagdist = std::sqrt(std::pow(vx - x, 2) + std::pow(vy - y, 2)) - VEHLENGTH;//bumper2bumper
+        double angle = std::atan2(vy - y, vx - x) * (180.0 / M_PI);
+
+        if (angle > nrd->maxangle)
+            continue;
+
+        double speed = libsumo::Vehicle::getSpeed(v);
+        double relSpeed = speed - egoSpeed * std::cos(M_PI * angle / 180.0);
+
+        double distErr, relSpeedErr;
+        genNoisyRadarError(nrd, distErr, relSpeedErr);
+
+        record newrecord;
+        newrecord.push_back(pitagdist);
+        newrecord.push_back(pitagdist + distErr);
+        newrecord.push_back(relSpeed);
+        newrecord.push_back(relSpeed + relSpeedErr);
+        newrecord.push_back(angle);
+        newrecord.push_back(angle); // no error on angle yet!
+
+        resMap.push_back(std::make_pair(v, newrecord));
+        newrecord.clear();
+
+        if (i==0 && !noFrontVeh) {
+            distance = pitagdist + distErr;
+            relativeSpeed = relSpeed + relSpeedErr;
+        }
+    }
+    return resMap;
+}
+
 
 double MSCFModel_CC::getACCAcceleration(const MSVehicle* veh) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();

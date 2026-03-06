@@ -34,7 +34,6 @@
 #include <microsim/engine/RealisticEngineModel.h>
 
 #include "CC_VehicleVariables.h"
-#include <libsumo/Helper.h>
 
 
 // ===========================================================================
@@ -93,7 +92,7 @@ public:
     /** @brief Computes the vehicle's safe speed (no dawdling)
      * @param[in] veh The vehicle (EGO)
      * @param[in] speed The vehicle's speed
-     * @param[in] gap2pred The (net) distance to the LEADER
+     * @param[in] gap2pred The (netto) distance to the LEADER
      * @param[in] predSpeed The speed of LEADER
      * @return EGO's safe speed
      * @see MSCFModel::ffeV
@@ -241,8 +240,9 @@ public:
     /**
      * @brief return the data that is currently being measured by the radar
      */
-    void getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const;
-
+    std::vector<std::pair<std::string, std::vector<double>>>
+    getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const;
+    
     /**
      * @brief returns the ACC computed acceleration when the faked
      * CACC is controlling the car. This can be used to check for
@@ -322,26 +322,16 @@ private:
 
 private:
     /**
-     * @brief Moves an entire platoon on an adjacent lane, calling changeLane() on all members
-     * @param veh leader vehicle of the platoon
-     * @param direction +1 for left adjacent lane, -1 for right adjacent lane
+     * @brief correct version
      */
+    int isPlatoonLaneChangeSafe(const MSVehicle* veh, bool left) const;
+
+    /**
+     * @brief wrapper of previous function 
+     */
+    bool isPlatoonLaneChangeSafe(MSVehicle* const veh, bool left) const;
     void changeWholePlatoonLane(MSVehicle* const veh, int direction) const;
-
-    /**
-     * @brief Check whether a platoon would gain speed by moving to the left or whether it should move to the right
-     * after an overtake and, if safe, do so. This method is invoked when the platoon auto lane change mechanism is
-     * enabled through the enableAutoLaneChanging API
-     * @param veh leader vehicle of the platoon
-     */
     void performAutoLaneChange(MSVehicle* const veh) const;
-
-    /**
-     * @brief If safe to do so, moves a platoon to a user-desired lane. If not safe, this method continues to try
-     * at each simulation step. This method is invoked when the user requests a platoon to change lane through
-     * the performPlatoonLaneChange API, or when invoking the old setFixedLane API on a single vehicle
-     * @param veh leader vehicle of the platoon
-     */
     void performPlatoonLaneChange(MSVehicle* const veh) const;
 
     double _v(const MSVehicle* const veh, double gap2pred, double egoSpeed, double predSpeed) const;
@@ -473,3 +463,4 @@ private:
     /// @brief Invalidated assignment operator.
     MSCFModel_CC& operator=(const MSCFModel_CC&) = delete;
 };
+
