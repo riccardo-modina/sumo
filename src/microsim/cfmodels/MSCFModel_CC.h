@@ -251,6 +251,18 @@ public:
     double getACCAcceleration(const MSVehicle* veh) const;
 
     /**
+     * @brief computes whether a lane change for a whole platoon is safe or not.
+     * This is done by checking the lane change state and neighbors of all vehicles in the platoon added through
+     * the addPlatoonMember API. If the adjacent lane is free and there is enough safe gap for the platoon, the
+     * method returns 0, otherwise it returns the blocking reason
+     * @param veh vehicle for which the check should be made. If the method is invoked on a member, such member
+     * invokes the same method recursively on its leader. The leader in turn asks all member for their status
+     * @param left whether we want to check the left or the right lane
+     * @return 0 if it is safe to change lane, the blocking reason otherwise
+     */
+    int isPlatoonLaneChangeSafe(const MSVehicle* veh, bool left) const;
+
+    /**
      * @brief Sets the leader for a member of the platoon
      * @param veh platoon member
      * @param leader platoon leader
@@ -308,16 +320,9 @@ private:
      */
     void resetConsensus(const MSVehicle* veh) const;
 
-public:
+private:
     /**
-     * @brief computes whether a lane change for a whole platoon is safe or not.
-     * This is done by checking the lane change state and neighbors of all vehicles in the platoon added through
-     * the addPlatoonMember API. If the adjacent lane is free and there is enough safe gap for the platoon, the
-     * method returns 0, otherwise it returns the blocking reason
-     * @param veh vehicle for which the check should be made. If the method is invoked on a member, such member
-     * invokes the same method recursively on its leader. The leader in turn asks all member for their status
-     * @param left whether we want to check the left or the right lane
-     * @return 0 if it is safe to change lane, the blocking reason otherwise
+     * @brief correct version
      */
     int isPlatoonLaneChangeSafe(const MSVehicle* veh, bool left) const;
 
@@ -325,8 +330,6 @@ public:
      * @brief wrapper of previous function 
      */
     bool isPlatoonLaneChangeSafe(MSVehicle* const veh, bool left) const;
-
-private:
     void changeWholePlatoonLane(MSVehicle* const veh, int direction) const;
     void performAutoLaneChange(MSVehicle* const veh) const;
     void performPlatoonLaneChange(MSVehicle* const veh) const;
