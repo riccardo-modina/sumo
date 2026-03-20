@@ -112,7 +112,7 @@ MSCFModel_CC::createVehicleVariables() const {
     return (VehicleVariables*)vars;
 }
 
-//from local
+//from local 
 void
 MSCFModel_CC::setLeader(MSVehicle* veh, MSVehicle* const leader, std::string leaderId) const {
     auto* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
@@ -214,14 +214,12 @@ MSCFModel_CC::performAutoLaneChange(MSVehicle* const veh) const {
             changeWholePlatoonLane(veh, +1);
         }
     }
-    // check for right lane change
     state = libsumo::Vehicle::getLaneChangeState(veh->getID(), -1);
     traciState = state.first;
     if (traciState & LCA_RIGHT && traciState & LCA_KEEPRIGHT) {
         // we should move back right. check that all vehicles can move right
         if (isPlatoonLaneChangeSafe(veh, false))
             changeWholePlatoonLane(veh, -1);
-        }
     }
 }
 
@@ -433,19 +431,6 @@ MSCFModel_CC::minNextSpeed(double speed, const MSVehicle* const veh) const {
     }
 }
 
-//from mds sumo code
-void
-MSCFModel_CC::computePrediction(double a0, double v0, Position p0, double t0, double t, double angle, double &v, Position &p) const {
-    double dt = t - t0;
-    v = v0 + a0 * dt;
-    double v0x = v0 * std::cos(angle);
-    double v0y = v0 * std::sin(angle);
-    double vx = v * std::cos(angle);
-    double vy = v * std::sin(angle);
-    p.setx(p0.x() + (v0x + vx) / 2 * dt);
-    p.sety(p0.y() + (v0y + vy) / 2 * dt);
-}
-
 double
 MSCFModel_CC::_v(const MSVehicle* const veh, double gap2pred, double egoSpeed, double predSpeed) const {
 
@@ -471,7 +456,6 @@ MSCFModel_CC::_v(const MSVehicle* const veh, double gap2pred, double egoSpeed, d
     if (vars->crashed) {
         return 0;
     }
-
     if (vars->autoFeed) {
         if (!findVehicle(vars->leaderVehicleId) || !findVehicle(vars->frontVehicleId)) {
             // either the leader or the front vehicle have left the simulation. Disable auto feed
@@ -481,29 +465,6 @@ MSCFModel_CC::_v(const MSVehicle* const veh, double gap2pred, double egoSpeed, d
         }
     }
     if (vars->activeController == Plexe::DRIVER || !vars->useFixedAcceleration) {
-
-        if (!vars->useRadar && vars->position > 0) {
-            //override gap2pred with distances measured via beacon differences
-            Plexe::VEHICLE_DATA fv;
-            fv = vars->vehicles[vars->position-1];
-            Position p0;
-            p0.setx(fv.positionX);
-            p0.sety(fv.positionY);
-
-            Position fp;
-            double frontExtrapolSpeed;
-            computePrediction(fv.acceleration, fv.speed, p0, fv.time, currentTime, fv.angle, frontExtrapolSpeed, fp);
-
-            Position egoVelocity = veh->getVelocityVector();
-            Position egoPosition = veh->getPosition();
-            egoPosition.set(egoPosition.x() + egoVelocity.x() * STEPS2TIME(DELTA_T),
-                            egoPosition.y() + egoVelocity.y() * STEPS2TIME(DELTA_T));
-            double frontDistance = -egoPosition.distanceTo2D(fp);
-            double gap2pred_noradar = -(frontDistance + fv.length);
-
-            gap2pred = gap2pred_noradar;
-        }
-
         switch (vars->activeController) {
             case Plexe::ACC:
                 ccAcceleration = _cc(veh, egoSpeed, vars->ccDesiredSpeed);
@@ -1126,10 +1087,6 @@ void MSCFModel_CC::setParameter(MSVehicle* veh, const std::string& key, const st
             vars->noisyRadarData.gen.seed(vars->noisyRadarData.seed); //seeding number
             return;
         }
-        if (key.compare(PAR_USE_RADAR) == 0) {
-            vars->useRadar = StringUtils::toInt(value.c_str()) == 1;
-            return;
-        }
     } catch (NumberFormatException&) {
         throw InvalidArgument("Invalid value '" + value + "' for parameter '" + key + "' for vehicle '" + veh->getID() + "'");
     }
@@ -1174,44 +1131,38 @@ std::string MSCFModel_CC::getParameter(const MSVehicle* veh, const std::string& 
         return buf.str();
     }
     if (key.compare(PAR_DISTANCE_TO_END) == 0) {
-        //route of the vehicle
-        ConstMSRoutePtr route;
-        //edge the vehicle is currently traveling on
-        const MSEdge* currentEdge;
-        //last edge of the route of this vehicle
-        const MSEdge* lastEdge;
-        //current position of the vehicle on the edge its traveling in
-        double positionOnEdge;
-        //distance to trip end using
-        double distanceToEnd;
-
-        route = veh->getRoutePtr();
-        currentEdge = veh->getEdge();
-        lastEdge = route->getEdges().back();
-        positionOnEdge = veh->getPositionOnLane();
-        distanceToEnd = route->getDistanceBetween(positionOnEdge, lastEdge->getLanes()[0]->getLength(), currentEdge, lastEdge);
+        ConstMSRoutePtr route = veh->getRoutePtr();
+        const MSEdge* lastEdge = route->getEdges().back();
+        
+        const MSLane* currentLane = veh->getLane();
+        const MSLane* lastLane = lastEdge->getLanes()[0];
+        
+        double positionOnEdge = veh->getPositionOnLane();
+        double distanceToEnd = route->getDistanceBetween(
+            positionOnEdge, 
+            lastLane->getLength(), 
+            currentLane, 
+            lastLane
+        );
 
         buf << distanceToEnd;
         return buf.str();
     }
 
     if (key.compare(PAR_DISTANCE_FROM_BEGIN) == 0) {
-        //route of the vehicle
-        ConstMSRoutePtr route;
-        //edge the vehicle is currently traveling on
-        const MSEdge* currentEdge;
-        //last edge of the route of this vehicle
-        const MSEdge* firstEdge;
-        //current position of the vehicle on the edge its traveling in
-        double positionOnEdge;
-        //distance to trip end using
-        double distanceFromBegin;
-
-        route = veh->getRoutePtr();
-        currentEdge = veh->getEdge();
-        firstEdge = route->getEdges().front();
-        positionOnEdge = veh->getPositionOnLane();
-        distanceFromBegin = route->getDistanceBetween(0, positionOnEdge, firstEdge, currentEdge);
+        ConstMSRoutePtr route = veh->getRoutePtr();
+        const MSEdge* firstEdge = route->getEdges().front();
+        
+        const MSLane* firstLane = firstEdge->getLanes()[0];
+        const MSLane* currentLane = veh->getLane();
+        
+        double positionOnEdge = veh->getPositionOnLane();
+        double distanceFromBegin = route->getDistanceBetween(
+            0.0, 
+            positionOnEdge, 
+            firstLane, 
+            currentLane
+        );
 
         buf << distanceFromBegin;
         return buf.str();
@@ -1265,10 +1216,6 @@ std::string MSCFModel_CC::getParameter(const MSVehicle* veh, const std::string& 
         buf << (gear + 1) << rpm;
         return buf.str();
     }
-    if (key.compare(PAR_USE_RADAR) == 0) {
-        buf << vars->useRadar;
-        return buf.str();
-    }
     return "";
 }
 
@@ -1298,18 +1245,6 @@ void MSCFModel_CC::switchOnACC(const MSVehicle* veh, double ccDesiredSpeed)  con
 enum Plexe::ACTIVE_CONTROLLER MSCFModel_CC::getActiveController(const MSVehicle* veh) const {
     CC_VehicleVariables* vars = (CC_VehicleVariables*) veh->getCarFollowVariables();
     return vars->activeController;
-}
-
-void MSCFModel_CC::getRadarMeasurements(const MSVehicle* veh, double& distance, double& relativeSpeed) const {
-    std::pair<std::string, double> l = libsumo::Vehicle::getLeader(veh->getID(), 250);
-    if (l.second < 0) {
-        distance = -1;
-        relativeSpeed = 0;
-    } else {
-        distance = l.second;
-        SUMOVehicle* leader = MSNet::getInstance()->getVehicleControl().getVehicle(l.first);
-        relativeSpeed = leader->getSpeed() - veh->getSpeed();
-    }
 }
 
 
@@ -1453,3 +1388,4 @@ MSCFModel_CC::isLeader(const MSVehicle* veh) const {
     auto vars = (CC_VehicleVariables*)veh->getCarFollowVariables();
     return vars->isLeader;
 }
+
