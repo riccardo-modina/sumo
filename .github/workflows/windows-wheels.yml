@@ -49,7 +49,7 @@ jobs:
         path: sumolibraries
 
     - name: Configuring Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python_version }}
         architecture: x64
@@ -149,7 +149,7 @@ jobs:
         merge-multiple: true
 
     - name: Configuring Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python_version }}
 
