@@ -162,3 +162,7 @@ __pycache__
 *.aps
 .gdb_history
 .env
+*.save
+__MACOSX
+**/build/
+/bin/*.zip
