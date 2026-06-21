@@ -407,6 +407,8 @@ private:
     double _flatbed(const MSVehicle* veh, double egoAcceleration, double egoSpeed, double predSpeed,
                     double gap2pred, double leaderSpeed) const;
 
+    /** @brief computes prediction for gap calculation */
+    void computePrediction(double a0, double v0, Position p0, double t0, double t, double angle, double &v, Position &p) const;
 
 private:
 
