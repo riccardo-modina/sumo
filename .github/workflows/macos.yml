@@ -84,7 +84,7 @@ jobs:
         sumo/tests/runTests.sh -b ci -v ci -ts meta
 
     - name: Uploading artifacts (SUMO binaries and FMU)
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ matrix.os }}-binaries
         path: sumo/bin
@@ -99,7 +99,7 @@ jobs:
 
     - name: Uploading macOS installer dmg
       if: matrix.os != 'macos-13'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ matrix.os }}-installer-unsigned
         path: sumo/sumo-*.dmg
